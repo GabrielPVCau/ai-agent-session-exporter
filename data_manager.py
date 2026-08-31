@@ -29,30 +29,37 @@ class DataManager:
         return text.strip()
 
     def generate_smart_title(self, first_user_msg: str, first_bot_msg: str, conv_id: str) -> str:
-        m_file = re.search(r'Contexto ia - ([^.\\`\r\n\]]+)', first_user_msg, re.IGNORECASE)
+        # 1. Check if first lines of bot response have an explicit title
+        if first_bot_msg:
+            lines = [l.strip() for l in first_bot_msg.splitlines() if l.strip()]
+            for l in lines[:4]:
+                clean_l = re.sub(r'[*#_`]', '', l).strip()
+                if any(k in clean_l.lower() for k in ['oficina de', 'kit de estudos', 'auditoria de', 'protocolo de', 'gestão de']):
+                    if len(clean_l) > 55:
+                        return clean_l[:52] + "..."
+                    return clean_l
+
+        # 2. Check if first user prompt has a specific file or book mentioned
+        m_file = re.search(r'Contexto ia\s*[-—:]\s*([^.\\`\r\n\]]+)', first_user_msg, re.IGNORECASE)
         if m_file:
             clean_name = m_file.group(1).strip()
             if clean_name and not clean_name.startswith('['):
                 return f"Estudo: {clean_name}"
 
-        if first_bot_msg:
-            lines = [l.strip() for l in first_bot_msg.splitlines() if l.strip()]
-            for l in lines[:3]:
-                if any(k in l.lower() for k in ['oficina de', 'kit de estudos', 'auditoria de', 'estudo de']):
-                    clean_l = re.sub(r'[*#_`]', '', l).strip()
-                    if len(clean_l) > 55:
-                        return clean_l[:52] + "..."
-                    return clean_l
-
+        # 3. Clean user message
         clean_user = self.clean_user_content(first_user_msg)
         clean_user_no_md = re.sub(r'[*#_`]', '', clean_user).strip()
         lines = [line.strip() for line in clean_user_no_md.splitlines() if line.strip()]
 
         for line in lines:
             if line.lower().startswith(('objetivo:', 'você é', 'você atuará', 'atue como', 'perfil:')):
+                # Look for specific role or protocol
                 m_sub = re.search(r'(?:como o?|como a?)\s+([^.\n]+)', line, re.IGNORECASE)
                 if m_sub:
-                    return m_sub.group(1).strip().capitalize()[:55]
+                    role = m_sub.group(1).strip()
+                    if 'arquiteto de estudos' in role.lower() or 'oficina de flashcards' in role.lower():
+                        return "Protocolo de Co-Criação Flashcards"
+                    return role.capitalize()[:55]
                 continue
             if len(line) >= 4:
                 if len(line) > 55:

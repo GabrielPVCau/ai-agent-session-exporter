@@ -1,33 +1,32 @@
 import os
 import json
 from pathlib import Path
-from typing import Dict
 
 CONFIG_DIR = Path(os.path.expanduser("~\\.brainman"))
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
 DEFAULT_PROFILES = {
-    "Perfil Padrão (~/.gemini)": str(Path(os.path.expanduser("~\\.gemini\\antigravity-ide\\brain"))),
-    "Perfil 2 (.antigravity-profile-2)": str(Path(os.path.expanduser("~\\.antigravity-profile-2"))),
+    "Antigravity IDE (Todos os Perfis)": str(Path(os.path.expanduser("~\\.gemini\\antigravity-ide\\brain"))),
+    "Antigravity CLI / Sidecar": str(Path(os.path.expanduser("~\\.gemini\\antigravity\\brain"))),
 }
 
 def load_config() -> dict:
     if not CONFIG_FILE.exists():
         return {
-            "active_profile": "Perfil Padrão (~/.gemini)",
+            "active_profile": "Antigravity IDE (Todos os Perfis)",
             "profiles": DEFAULT_PROFILES
         }
     try:
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-            if "profiles" not in data:
+            if "profiles" not in data or "Perfil 2 (.antigravity-profile-2)" in data.get("profiles", {}):
                 data["profiles"] = DEFAULT_PROFILES
             if "active_profile" not in data or data["active_profile"] not in data["profiles"]:
                 data["active_profile"] = list(data["profiles"].keys())[0]
             return data
     except Exception:
         return {
-            "active_profile": "Perfil Padrão (~/.gemini)",
+            "active_profile": "Antigravity IDE (Todos os Perfis)",
             "profiles": DEFAULT_PROFILES
         }
 
@@ -38,8 +37,8 @@ def save_config(config: dict):
 
 def get_active_profile_path() -> Path:
     cfg = load_config()
-    active_name = cfg.get("active_profile", "Perfil Padrão (~/.gemini)")
-    path_str = cfg.get("profiles", {}).get(active_name, str(DEFAULT_PROFILES["Perfil Padrão (~/.gemini)"]))
+    active_name = cfg.get("active_profile", "Antigravity IDE (Todos os Perfis)")
+    path_str = cfg.get("profiles", {}).get(active_name, str(DEFAULT_PROFILES["Antigravity IDE (Todos os Perfis)"]))
     return Path(path_str)
 
 def set_active_profile(name: str):
