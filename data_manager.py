@@ -1,6 +1,7 @@
 import os
 import json
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
@@ -14,11 +15,9 @@ class DataManager:
         self.conversations: List[Conversation] = []
 
     def clean_user_content(self, text: str) -> str:
-        # Extract content inside <USER_REQUEST> if present
         match = re.search(r'<USER_REQUEST>(.*?)</USER_REQUEST>', text, re.DOTALL)
         if match:
             text = match.group(1)
-        # Remove any system/metadata tags
         text = re.sub(r'<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>', '', text, flags=re.DOTALL)
         text = re.sub(r'<USER_SETTINGS_CHANGE>.*?</USER_SETTINGS_CHANGE>', '', text, flags=re.DOTALL)
         text = re.sub(r'<SYSTEM_MESSAGE>.*?</SYSTEM_MESSAGE>', '', text, flags=re.DOTALL)
@@ -27,14 +26,12 @@ class DataManager:
         return text.strip()
 
     def generate_smart_title(self, first_user_msg: str, first_bot_msg: str, conv_id: str) -> str:
-        # 1. Check if first user prompt has a specific file or book mentioned
         m_file = re.search(r'Contexto ia - ([^.\\`\r\n\]]+)', first_user_msg, re.IGNORECASE)
         if m_file:
             clean_name = m_file.group(1).strip()
             if clean_name and not clean_name.startswith('['):
                 return f"Estudo: {clean_name}"
 
-        # 2. Check first lines of bot response if it has a nice title
         if first_bot_msg:
             lines = [l.strip() for l in first_bot_msg.splitlines() if l.strip()]
             for l in lines[:3]:
@@ -44,14 +41,12 @@ class DataManager:
                         return clean_l[:52] + "..."
                     return clean_l
 
-        # 3. Clean user message
         clean_user = self.clean_user_content(first_user_msg)
         clean_user_no_md = re.sub(r'[*#_`]', '', clean_user).strip()
         lines = [line.strip() for line in clean_user_no_md.splitlines() if line.strip()]
 
         for line in lines:
             if line.lower().startswith(('objetivo:', 'você é', 'você atuará', 'atue como', 'perfil:')):
-                # Try to extract the role
                 m_sub = re.search(r'(?:como o?|como a?)\s+([^.\n]+)', line, re.IGNORECASE)
                 if m_sub:
                     return m_sub.group(1).strip().capitalize()[:55]
@@ -76,46 +71,39 @@ class DataManager:
             if not folder.is_dir():
                 continue
             log_dir = folder / ".system_generated" / "logs"
-            transcript_full = log_dir / "transcript_full.jsonl"
             transcript_compact = log_dir / "transcript.jsonl"
+            transcript_full = log_dir / "transcript_full.jsonl"
             
-            target_log = transcript_full if transcript_full.exists() else (transcript_compact if transcript_compact.exists() else None)
+            target_log = transcript_compact if transcript_compact.exists() else (transcript_full if transcript_full.exists() else None)
             if not target_log:
                 continue
 
             try:
                 stat = target_log.stat()
                 updated_at = datetime.fromtimestamp(stat.st_mtime)
-                created_at = datetime.fromtimestamp(stat.st_ctime)
+                size_kb = stat.st_size / 1024.0
             except Exception:
                 updated_at = datetime.now()
-                created_at = datetime.now()
+                size_kb = 0.0
 
+            # Ultra-fast preview extraction: ONLY read first 5 lines max
             first_user_msg = ""
             first_bot_msg = ""
-            user_count = 0
-            assistant_count = 0
-            total_steps = 0
-            
             try:
                 with open(target_log, "r", encoding="utf-8", errors="ignore") as f:
-                    for line in f:
+                    for i, line in enumerate(f):
+                        if i > 10:  # limit to first 10 lines
+                            break
                         if not line.strip():
                             continue
-                        total_steps += 1
                         try:
                             data = json.loads(line)
                             step_type = data.get("type")
                             content = data.get("content", "")
-                            if step_type == "USER_INPUT":
-                                user_count += 1
-                                if not first_user_msg and content:
-                                    first_user_msg = content
-                            elif step_type == "PLANNER_RESPONSE":
-                                if content:
-                                    assistant_count += 1
-                                    if not first_bot_msg and content.strip():
-                                        first_bot_msg = content.strip()
+                            if step_type == "USER_INPUT" and not first_user_msg and content:
+                                first_user_msg = content
+                            elif step_type == "PLANNER_RESPONSE" and not first_bot_msg and content:
+                                first_bot_msg = content.strip()
                         except Exception:
                             continue
             except Exception:
@@ -126,12 +114,9 @@ class DataManager:
                 id=folder.name,
                 folder_path=str(folder),
                 title=title,
-                created_at=created_at,
                 updated_at=updated_at,
-                user_count=user_count,
-                assistant_count=assistant_count,
-                total_steps=total_steps,
-                raw_preview=self.clean_user_content(first_user_msg)[:120] if first_user_msg else ""
+                file_size_kb=size_kb,
+                raw_preview=self.clean_user_content(first_user_msg)[:100] if first_user_msg else ""
             )
             convs.append(conv)
 
@@ -185,3 +170,15 @@ class DataManager:
         conv.assistant_count = assistant_count
         conv.is_loaded = True
         return conv
+
+    def delete_conversation(self, conv: Conversation) -> bool:
+        try:
+            folder = Path(conv.folder_path)
+            if folder.exists() and folder.is_dir():
+                shutil.rmtree(folder)
+            if conv in self.conversations:
+                self.conversations.remove(conv)
+            return True
+        except Exception as e:
+            print(f"Error deleting conversation: {e}")
+            return False

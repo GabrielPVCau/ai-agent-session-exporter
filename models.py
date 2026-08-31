@@ -14,12 +14,11 @@ class Conversation:
     id: str
     folder_path: str
     title: str
-    created_at: datetime
     updated_at: datetime
+    file_size_kb: float = 0.0
     messages: List[Message] = field(default_factory=list)
     user_count: int = 0
     assistant_count: int = 0
-    total_steps: int = 0
     raw_preview: str = ""
     is_loaded: bool = False
 
@@ -29,14 +28,16 @@ class Conversation:
 
     @property
     def total_messages(self) -> int:
-        return self.user_count + self.assistant_count
+        if self.is_loaded:
+            return self.user_count + self.assistant_count
+        return 0
 
     def to_markdown(self) -> str:
         lines = [
             f"# 🧠 {self.title}",
             f"**ID da Conversa:** `{self.id}`  ",
             f"**Data da Sessão:** {self.formatted_date}  ",
-            f"**Total de Mensagens:** {self.total_messages} (👤 {self.user_count} | 🤖 {self.assistant_count})  ",
+            f"**Total de Mensagens:** {self.user_count + self.assistant_count} (👤 {self.user_count} | 🤖 {self.assistant_count})  ",
             "",
             "---",
             ""
