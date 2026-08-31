@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional, List
 from data_manager import DataManager
 from models import Conversation
+import config_manager
 from theme import COLORS, FONT_DISPLAY, FONT_TITLE, FONT_BODY, FONT_BODY_BOLD, FONT_SMALL, FONT_MONO, RADIUS, apply_theme
 
 class ConversationCard(ctk.CTkFrame):
@@ -127,12 +128,14 @@ class BrainManApp(ctk.CTk):
         super().__init__()
 
         self.title("BrainMan")
-        self.geometry("1200x800")
-        self.minsize(820, 520)
+        self.geometry("1220x820")
+        self.minsize(850, 520)
         apply_theme(self)
 
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="brainman")
-        self.data_manager = DataManager()
+        self.config_data = config_manager.load_config()
+        self.data_manager = DataManager(Path(config_manager.get_active_profile_path()))
+        
         self.current_conv: Optional[Conversation] = None
         self.card_widgets: List[ConversationCard] = []
         self.selected_card: Optional[ConversationCard] = None
@@ -142,23 +145,22 @@ class BrainManApp(ctk.CTk):
         self.refresh_conversations_threaded()
 
     def _build_layout(self):
-        # Top-level container
         container = ctk.CTkFrame(self, fg_color="transparent")
         container.pack(fill="both", expand=True)
 
         # ----------------- SIDEBAR (LEFT) -----------------
         self.sidebar_frame = ctk.CTkFrame(
             container,
-            width=340,
+            width=350,
             fg_color=COLORS["surface"],
             corner_radius=0
         )
         self.sidebar_frame.pack(side="left", fill="y")
         self.sidebar_frame.pack_propagate(False)
 
-        # Sidebar Header
+        # Sidebar Header (Logo + Reload)
         header_frame = ctk.CTkFrame(self.sidebar_frame, fg_color="transparent")
-        header_frame.pack(fill="x", padx=16, pady=(16, 12))
+        header_frame.pack(fill="x", padx=16, pady=(16, 8))
 
         logo_label = ctk.CTkLabel(
             header_frame,
@@ -183,6 +185,31 @@ class BrainManApp(ctk.CTk):
             command=self.refresh_conversations_threaded
         )
         reload_btn.pack(side="right")
+
+        # Profile / Workspace Selector Dropdown
+        profile_frame = ctk.CTkFrame(self.sidebar_frame, fg_color="transparent")
+        profile_frame.pack(fill="x", padx=16, pady=(0, 10))
+
+        profile_options = list(self.config_data.get("profiles", {}).keys()) + ["📁 Escolher Outra Pasta..."]
+        active_prof = self.config_data.get("active_profile", profile_options[0])
+
+        self.profile_menu = ctk.CTkOptionMenu(
+            profile_frame,
+            values=profile_options,
+            command=self._on_profile_selected,
+            font=ctk.CTkFont(family=FONT_BODY[0], size=11),
+            fg_color=COLORS["surface_raised"],
+            button_color=COLORS["surface_hover"],
+            button_hover_color=COLORS["border_focus"],
+            text_color=COLORS["text_primary"],
+            dropdown_fg_color=COLORS["surface_raised"],
+            dropdown_hover_color=COLORS["surface_hover"],
+            dropdown_text_color=COLORS["text_primary"],
+            height=30,
+            corner_radius=RADIUS["sm"]
+        )
+        self.profile_menu.set(active_prof)
+        self.profile_menu.pack(fill="x")
 
         # Search Box
         self.search_entry = ctk.CTkEntry(
@@ -347,6 +374,32 @@ class BrainManApp(ctk.CTk):
         self.focus_set()
         self._on_search()
 
+    def _on_profile_selected(self, choice: str):
+        if choice == "📁 Escolher Outra Pasta...":
+            chosen = filedialog.askdirectory(title="Selecionar Pasta do Brain ou Antigravity")
+            if chosen:
+                pname = Path(chosen).name
+                config_manager.add_custom_profile(f"Pasta: {pname}", chosen)
+                self.config_data = config_manager.load_config()
+                self._update_profile_menu()
+                self.data_manager.set_brain_dir(Path(chosen))
+                self.refresh_conversations_threaded()
+            else:
+                # Reset menu text to active profile
+                self.profile_menu.set(self.config_data.get("active_profile", ""))
+            return
+
+        config_manager.set_active_profile(choice)
+        self.config_data = config_manager.load_config()
+        new_path = Path(self.config_data["profiles"][choice])
+        self.data_manager.set_brain_dir(new_path)
+        self.refresh_conversations_threaded()
+
+    def _update_profile_menu(self):
+        profile_options = list(self.config_data.get("profiles", {}).keys()) + ["📁 Escolher Outra Pasta..."]
+        self.profile_menu.configure(values=profile_options)
+        self.profile_menu.set(self.config_data.get("active_profile", profile_options[0]))
+
     def refresh_conversations_threaded(self):
         self.sidebar_footer.configure(text="Escanenado...")
         self._executor.submit(self._scan_task)
@@ -357,8 +410,13 @@ class BrainManApp(ctk.CTk):
 
     def _on_scan_complete(self):
         self._render_conversation_list(self.data_manager.conversations)
-        if self.data_manager.conversations and not self.current_conv:
+        if self.data_manager.conversations:
             self._select_conversation(self.data_manager.conversations[0], self.card_widgets[0] if self.card_widgets else None)
+        else:
+            self.current_conv = None
+            self.current_title_label.configure(text="Nenhuma conversa encontrada")
+            self.current_meta_label.configure(text="")
+            self.viewer_textbox.delete("1.0", "end")
 
     def _render_conversation_list(self, conv_list: List[Conversation]):
         for widget in self.conv_list_frame.winfo_children():
@@ -370,7 +428,7 @@ class BrainManApp(ctk.CTk):
             card.grid(row=idx, column=0, pady=3, sticky="ew")
             self.card_widgets.append(card)
 
-        self.sidebar_footer.configure(text=f"{len(conv_list)} conversas")
+        self.sidebar_footer.configure(text=f"{len(conv_list)} conversas (Mais recentes)")
 
     def _on_search(self, event=None):
         query = self.search_entry.get().strip().lower()
@@ -466,7 +524,7 @@ class BrainManApp(ctk.CTk):
 
         confirm1 = messagebox.askyesno(
             "⚠️ ATENÇÃO: Excluir Todas as Conversas",
-            f"Você está prestes a excluir TODAS as {total} conversas salvas no seu Antigravity Brain.\n\nEssa ação NÃO pode ser desfeita.\n\nTem certeza absoluta?",
+            f"Você está prestes a excluir TODAS as {total} conversas salvas neste perfil.\n\nEssa ação NÃO pode ser desfeita.\n\nTem certeza absoluta?",
             icon="error"
         )
         if not confirm1:
@@ -484,4 +542,4 @@ class BrainManApp(ctk.CTk):
             self.current_meta_label.configure(text="")
             self.viewer_textbox.delete("1.0", "end")
             self._render_conversation_list([])
-            messagebox.showinfo("Concluído", f"{deleted_count} conversas foram excluídas do brain com sucesso.")
+            messagebox.showinfo("Concluído", f"{deleted_count} conversas foram excluídas com sucesso.")

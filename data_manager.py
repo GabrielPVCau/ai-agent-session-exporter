@@ -6,13 +6,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 from models import Conversation, Message
-
-DEFAULT_BRAIN_PATH = Path(os.path.expanduser(r"~\\.gemini\\antigravity-ide\\brain"))
+import config_manager
 
 class DataManager:
     def __init__(self, brain_dir: Optional[Path] = None):
-        self.brain_dir = brain_dir or DEFAULT_BRAIN_PATH
+        self.brain_dir = brain_dir or config_manager.get_active_profile_path()
         self.conversations: List[Conversation] = []
+
+    def set_brain_dir(self, new_dir: Path):
+        self.brain_dir = new_dir
+        self.conversations = []
 
     def clean_user_content(self, text: str) -> str:
         match = re.search(r'<USER_REQUEST>(.*?)</USER_REQUEST>', text, re.DOTALL)
@@ -64,12 +67,23 @@ class DataManager:
 
     def scan_conversations(self) -> List[Conversation]:
         convs = []
-        if not self.brain_dir.exists():
+        target_root = self.brain_dir
+
+        if not target_root.exists():
+            self.conversations = []
             return []
 
-        for folder in self.brain_dir.iterdir():
-            if not folder.is_dir():
-                continue
+        # If user selected a directory that contains a 'brain' subfolder, use it
+        if (target_root / "brain").exists() and (target_root / "brain").is_dir():
+            target_root = target_root / "brain"
+
+        # Check candidate folders
+        candidate_folders = []
+        for folder in target_root.iterdir():
+            if folder.is_dir():
+                candidate_folders.append(folder)
+
+        for folder in candidate_folders:
             log_dir = folder / ".system_generated" / "logs"
             transcript_compact = log_dir / "transcript.jsonl"
             transcript_full = log_dir / "transcript_full.jsonl"
@@ -86,7 +100,6 @@ class DataManager:
                 updated_at = datetime.now()
                 size_kb = 0.0
 
-            # Ultra-fast preview extraction: ONLY read first 5 lines
             first_user_msg = ""
             first_bot_msg = ""
             try:
@@ -120,7 +133,7 @@ class DataManager:
             )
             convs.append(conv)
 
-        # Sort by updated_at descending
+        # STRICT SORT: Most recently modified first (updated_at descending)
         convs.sort(key=lambda c: c.updated_at, reverse=True)
         self.conversations = convs
         return convs
@@ -185,10 +198,14 @@ class DataManager:
 
     def delete_all_conversations(self) -> int:
         count = 0
-        if not self.brain_dir.exists():
+        target_root = self.brain_dir
+        if (target_root / "brain").exists() and (target_root / "brain").is_dir():
+            target_root = target_root / "brain"
+
+        if not target_root.exists():
             return 0
 
-        for folder in list(self.brain_dir.iterdir()):
+        for folder in list(target_root.iterdir()):
             if folder.is_dir():
                 try:
                     shutil.rmtree(folder)
