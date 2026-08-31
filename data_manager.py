@@ -86,13 +86,13 @@ class DataManager:
                 updated_at = datetime.now()
                 size_kb = 0.0
 
-            # Ultra-fast preview extraction: ONLY read first 5 lines max
+            # Ultra-fast preview extraction: ONLY read first 5 lines
             first_user_msg = ""
             first_bot_msg = ""
             try:
                 with open(target_log, "r", encoding="utf-8", errors="ignore") as f:
                     for i, line in enumerate(f):
-                        if i > 10:  # limit to first 10 lines
+                        if i > 8:
                             break
                         if not line.strip():
                             continue
@@ -182,3 +182,19 @@ class DataManager:
         except Exception as e:
             print(f"Error deleting conversation: {e}")
             return False
+
+    def delete_all_conversations(self) -> int:
+        count = 0
+        if not self.brain_dir.exists():
+            return 0
+
+        for folder in list(self.brain_dir.iterdir()):
+            if folder.is_dir():
+                try:
+                    shutil.rmtree(folder)
+                    count += 1
+                except Exception as e:
+                    print(f"Error deleting folder {folder}: {e}")
+
+        self.conversations.clear()
+        return count
