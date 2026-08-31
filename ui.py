@@ -10,15 +10,15 @@ from typing import Optional, List
 from data_manager import DataManager
 from models import Conversation
 import config_manager
-import prompt_manager
 from theme import COLORS, FONT_DISPLAY, FONT_TITLE, FONT_BODY, FONT_BODY_BOLD, FONT_SMALL, FONT_MONO, RADIUS, apply_theme
 
 class ConversationCard(ctk.CTkFrame):
-    def __init__(self, master, conv: Conversation, on_select_cb, on_delete_cb, **kwargs):
+    def __init__(self, master, conv: Conversation, on_select_cb, on_delete_cb, on_pin_cb, **kwargs):
+        border_col = COLORS["accent"] if conv.is_pinned else COLORS["border"]
         super().__init__(
             master,
             fg_color=COLORS["surface_raised"],
-            border_color=COLORS["border"],
+            border_color=border_col,
             border_width=1,
             corner_radius=RADIUS["md"],
             cursor="hand2",
@@ -27,19 +27,22 @@ class ConversationCard(ctk.CTkFrame):
         self.conv = conv
         self.on_select_cb = on_select_cb
         self.on_delete_cb = on_delete_cb
+        self.on_pin_cb = on_pin_cb
         self.is_selected = False
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_columnconfigure(1, weight=0)
+        self.grid_columnconfigure(2, weight=0)
 
-        # Title
+        # Title (with 📌 if pinned)
+        title_display = f"📌 {conv.title}" if conv.is_pinned else conv.title
         self.title_label = ctk.CTkLabel(
             self,
-            text=conv.title,
+            text=title_display,
             font=ctk.CTkFont(family=FONT_TITLE[0], size=13, weight="bold"),
             text_color=COLORS["text_primary"],
             anchor="w",
-            wraplength=230,
+            wraplength=210,
             justify="left"
         )
         self.title_label.grid(row=0, column=0, padx=(12, 4), pady=(10, 2), sticky="w")
@@ -58,8 +61,8 @@ class ConversationCard(ctk.CTkFrame):
         # Preview snippet
         if conv.raw_preview:
             preview_clean = conv.raw_preview.replace("\n", " ")
-            if len(preview_clean) > 46:
-                preview_clean = preview_clean[:43] + "..."
+            if len(preview_clean) > 42:
+                preview_clean = preview_clean[:39] + "..."
             self.preview_label = ctk.CTkLabel(
                 self,
                 text=preview_clean,
@@ -69,18 +72,32 @@ class ConversationCard(ctk.CTkFrame):
             )
             self.preview_label.grid(row=2, column=0, padx=12, pady=(0, 10), sticky="w")
 
+        # Pin icon button
+        pin_col = COLORS["accent"] if conv.is_pinned else COLORS["text_muted"]
+        self.pin_btn = ctk.CTkButton(
+            self,
+            text="📌",
+            width=24,
+            height=24,
+            fg_color="transparent",
+            hover_color=COLORS["surface_hover"],
+            text_color=pin_col,
+            command=self._on_pin_click
+        )
+        self.pin_btn.grid(row=0, column=1, rowspan=2, padx=(0, 2), pady=(6, 0), sticky="ne")
+
         # Delete icon button
         self.quick_del_btn = ctk.CTkButton(
             self,
             text="🗑️",
-            width=26,
-            height=26,
+            width=24,
+            height=24,
             fg_color="transparent",
             hover_color=COLORS["surface_hover"],
             text_color=COLORS["text_muted"],
             command=self._on_delete_click
         )
-        self.quick_del_btn.grid(row=0, column=1, rowspan=2, padx=(0, 8), pady=(8, 0), sticky="ne")
+        self.quick_del_btn.grid(row=0, column=2, rowspan=2, padx=(0, 6), pady=(6, 0), sticky="ne")
 
         # Event Bindings
         for widget in [self, self.title_label, self.info_label]:
@@ -97,6 +114,9 @@ class ConversationCard(ctk.CTkFrame):
 
     def _on_delete_click(self):
         self.on_delete_cb(self.conv)
+
+    def _on_pin_click(self):
+        self.on_pin_cb(self.conv)
 
     def _on_enter(self, event=None):
         if not self.is_selected:
@@ -117,10 +137,11 @@ class ConversationCard(ctk.CTkFrame):
                 border_color=COLORS["accent_strong"]
             )
         else:
+            border_col = COLORS["accent"] if self.conv.is_pinned else COLORS["border"]
             self.configure(
                 fg_color=COLORS["surface_raised"],
                 border_width=1,
-                border_color=COLORS["border"]
+                border_color=border_col
             )
 
 
@@ -140,7 +161,6 @@ class BrainManApp(ctk.CTk):
         self.current_conv: Optional[Conversation] = None
         self.card_widgets: List[ConversationCard] = []
         self.selected_card: Optional[ConversationCard] = None
-        self.active_tab = "chats"  # 'chats' | 'system_prompt'
 
         self._build_layout()
         self._bind_shortcuts()
@@ -162,7 +182,7 @@ class BrainManApp(ctk.CTk):
 
         # Sidebar Header (Logo + Reload)
         header_frame = ctk.CTkFrame(self.sidebar_frame, fg_color="transparent")
-        header_frame.pack(fill="x", padx=16, pady=(16, 8))
+        header_frame.pack(fill="x", padx=16, pady=(16, 10))
 
         logo_label = ctk.CTkLabel(
             header_frame,
@@ -188,37 +208,7 @@ class BrainManApp(ctk.CTk):
         )
         reload_btn.pack(side="right")
 
-        # Tab Navigation Switcher (Conversas vs System Prompt)
-        tab_nav_frame = ctk.CTkFrame(self.sidebar_frame, fg_color=COLORS["surface_raised"], corner_radius=RADIUS["md"])
-        tab_nav_frame.pack(fill="x", padx=16, pady=(0, 10))
-
-        self.tab_chats_btn = ctk.CTkButton(
-            tab_nav_frame,
-            text="💬 Conversas",
-            font=ctk.CTkFont(family=FONT_BODY_BOLD[0], size=11, weight="bold"),
-            fg_color=COLORS["surface_selected"],
-            hover_color=COLORS["surface_hover"],
-            text_color=COLORS["text_primary"],
-            height=30,
-            corner_radius=RADIUS["sm"],
-            command=lambda: self._switch_tab("chats")
-        )
-        self.tab_chats_btn.pack(side="left", fill="x", expand=True, padx=2, pady=2)
-
-        self.tab_prompt_btn = ctk.CTkButton(
-            tab_nav_frame,
-            text="⚙️ System Prompt",
-            font=ctk.CTkFont(family=FONT_BODY[0], size=11),
-            fg_color="transparent",
-            hover_color=COLORS["surface_hover"],
-            text_color=COLORS["text_secondary"],
-            height=30,
-            corner_radius=RADIUS["sm"],
-            command=lambda: self._switch_tab("system_prompt")
-        )
-        self.tab_prompt_btn.pack(side="left", fill="x", expand=True, padx=2, pady=2)
-
-        # Profile / Workspace Selector Dropdown
+        # Profile Selector Dropdown
         profile_frame = ctk.CTkFrame(self.sidebar_frame, fg_color="transparent")
         profile_frame.pack(fill="x", padx=16, pady=(0, 10))
 
@@ -297,15 +287,11 @@ class BrainManApp(ctk.CTk):
         ctk.CTkFrame(container, width=1, fg_color=COLORS["divider"], corner_radius=0).pack(side="left", fill="y")
 
         # ----------------- MAIN VIEW (RIGHT) -----------------
-        self.main_container = ctk.CTkFrame(container, fg_color=COLORS["canvas"], corner_radius=0)
-        self.main_container.pack(side="left", fill="both", expand=True)
+        self.main_frame = ctk.CTkFrame(container, fg_color=COLORS["canvas"], corner_radius=0)
+        self.main_frame.pack(side="left", fill="both", expand=True)
 
-        # 1. CHATS VIEW PANEL
-        self.chats_view = ctk.CTkFrame(self.main_container, fg_color="transparent", corner_radius=0)
-        self.chats_view.pack(fill="both", expand=True)
-
-        # Top Action Bar (Chats)
-        self.action_bar = ctk.CTkFrame(self.chats_view, fg_color=COLORS["surface"], height=62, corner_radius=0)
+        # Top Action Bar
+        self.action_bar = ctk.CTkFrame(self.main_frame, fg_color=COLORS["surface"], height=62, corner_radius=0)
         self.action_bar.pack(fill="x", side="top")
         self.action_bar.pack_propagate(False)
 
@@ -330,8 +316,25 @@ class BrainManApp(ctk.CTk):
         )
         self.current_meta_label.pack(anchor="w")
 
+        # Action Buttons
         self.btn_frame = ctk.CTkFrame(self.action_bar, fg_color="transparent")
         self.btn_frame.pack(side="right", padx=16, pady=10)
+
+        self.pin_action_btn = ctk.CTkButton(
+            self.btn_frame,
+            text="📌 Fixar",
+            font=ctk.CTkFont(family=FONT_BODY[0], size=12),
+            fg_color=COLORS["surface_raised"],
+            hover_color=COLORS["surface_hover"],
+            text_color=COLORS["text_primary"],
+            border_color=COLORS["border"],
+            border_width=1,
+            height=34,
+            width=75,
+            corner_radius=RADIUS["sm"],
+            command=self._on_toggle_pin_current
+        )
+        self.pin_action_btn.pack(side="left", padx=(0, 8))
 
         self.copy_btn = ctk.CTkButton(
             self.btn_frame,
@@ -379,10 +382,11 @@ class BrainManApp(ctk.CTk):
         )
         self.delete_btn.pack(side="left")
 
-        ctk.CTkFrame(self.chats_view, height=1, fg_color=COLORS["divider"], corner_radius=0).pack(fill="x")
+        ctk.CTkFrame(self.main_frame, height=1, fg_color=COLORS["divider"], corner_radius=0).pack(fill="x")
 
+        # Markdown Text Box View
         self.viewer_textbox = ctk.CTkTextbox(
-            self.chats_view,
+            self.main_frame,
             font=ctk.CTkFont(family=FONT_MONO[0], size=12),
             fg_color=COLORS["canvas"],
             text_color=COLORS["text_primary"],
@@ -391,140 +395,17 @@ class BrainManApp(ctk.CTk):
         )
         self.viewer_textbox.pack(fill="both", expand=True, padx=16, pady=12)
 
-        # 2. SYSTEM PROMPT VIEW PANEL
-        self.prompt_view = ctk.CTkFrame(self.main_container, fg_color="transparent", corner_radius=0)
-
-        # Top Action Bar (System Prompt)
-        self.prompt_action_bar = ctk.CTkFrame(self.prompt_view, fg_color=COLORS["surface"], height=62, corner_radius=0)
-        self.prompt_action_bar.pack(fill="x", side="top")
-        self.prompt_action_bar.pack_propagate(False)
-
-        prompt_info_frame = ctk.CTkFrame(self.prompt_action_bar, fg_color="transparent")
-        prompt_info_frame.pack(side="left", fill="both", expand=True, padx=18, pady=8)
-
-        prompt_title = ctk.CTkLabel(
-            prompt_info_frame,
-            text="⚙️ System Prompt Global (GEMINI.md)",
-            font=ctk.CTkFont(family=FONT_TITLE[0], size=15, weight="bold"),
-            text_color=COLORS["text_primary"],
-            anchor="w"
-        )
-        prompt_title.pack(anchor="w")
-
-        prompt_meta = ctk.CTkLabel(
-            prompt_info_frame,
-            text=f"Arquivo: {prompt_manager.GLOBAL_PROMPT_FILE}",
-            font=ctk.CTkFont(family=FONT_SMALL[0], size=10),
-            text_color=COLORS["text_muted"],
-            anchor="w"
-        )
-        prompt_meta.pack(anchor="w")
-
-        prompt_btn_frame = ctk.CTkFrame(self.prompt_action_bar, fg_color="transparent")
-        prompt_btn_frame.pack(side="right", padx=16, pady=10)
-
-        self.save_prompt_btn = ctk.CTkButton(
-            prompt_btn_frame,
-            text="💾 Salvar System Prompt",
-            font=ctk.CTkFont(family=FONT_BODY_BOLD[0], size=12, weight="bold"),
-            fg_color=COLORS["surface_raised"],
-            hover_color=COLORS["surface_hover"],
-            text_color=COLORS["text_primary"],
-            border_color=COLORS["border"],
-            border_width=1,
-            height=34,
-            corner_radius=RADIUS["sm"],
-            command=self._save_prompt_changes
-        )
-        self.save_prompt_btn.pack(side="left", padx=(0, 8))
-
-        self.reset_prompt_btn = ctk.CTkButton(
-            prompt_btn_frame,
-            text="↩️ Restaurar Padrão",
-            font=ctk.CTkFont(family=FONT_BODY[0], size=12),
-            fg_color="transparent",
-            hover_color=COLORS["surface_hover"],
-            text_color=COLORS["accent"],
-            border_color=COLORS["border"],
-            border_width=1,
-            height=34,
-            corner_radius=RADIUS["sm"],
-            command=self._reset_prompt_prompt
-        )
-        self.reset_prompt_btn.pack(side="left")
-
-        ctk.CTkFrame(self.prompt_view, height=1, fg_color=COLORS["divider"], corner_radius=0).pack(fill="x")
-
-        # Editable Textbox for System Prompt
-        self.prompt_textbox = ctk.CTkTextbox(
-            self.prompt_view,
-            font=ctk.CTkFont(family=FONT_MONO[0], size=12),
-            fg_color=COLORS["canvas"],
-            text_color=COLORS["text_primary"],
-            wrap="word",
-            corner_radius=0,
-            undo=True
-        )
-        self.prompt_textbox.pack(fill="both", expand=True, padx=16, pady=12)
-
-    def _switch_tab(self, tab_name: str):
-        self.active_tab = tab_name
-        if tab_name == "chats":
-            self.tab_chats_btn.configure(fg_color=COLORS["surface_selected"], text_color=COLORS["text_primary"], font=ctk.CTkFont(family=FONT_BODY_BOLD[0], size=11, weight="bold"))
-            self.tab_prompt_btn.configure(fg_color="transparent", text_color=COLORS["text_secondary"], font=ctk.CTkFont(family=FONT_BODY[0], size=11))
-            self.prompt_view.pack_forget()
-            self.chats_view.pack(fill="both", expand=True)
-        else:
-            self.tab_prompt_btn.configure(fg_color=COLORS["surface_selected"], text_color=COLORS["text_primary"], font=ctk.CTkFont(family=FONT_BODY_BOLD[0], size=11, weight="bold"))
-            self.tab_chats_btn.configure(fg_color="transparent", text_color=COLORS["text_secondary"], font=ctk.CTkFont(family=FONT_BODY[0], size=11))
-            self.chats_view.pack_forget()
-            self.prompt_view.pack(fill="both", expand=True)
-            self._load_system_prompt_into_editor()
-
-    def _load_system_prompt_into_editor(self):
-        content = prompt_manager.load_system_prompt()
-        self.prompt_textbox.delete("1.0", "end")
-        self.prompt_textbox.insert("1.0", content)
-
-    def _save_prompt_changes(self):
-        new_content = self.prompt_textbox.get("1.0", "end-1c")
-        success = prompt_manager.save_system_prompt(new_content)
-        if success:
-            orig_text = self.save_prompt_btn.cget("text")
-            orig_fg = self.save_prompt_btn.cget("fg_color")
-            self.save_prompt_btn.configure(text="✅ Salvo no GEMINI.md!", fg_color=COLORS["success"])
-            self.after(1800, lambda: self.save_prompt_btn.configure(text=orig_text, fg_color=orig_fg))
-            messagebox.showinfo("Sucesso", f"System Prompt Global atualizado em:\n{prompt_manager.GLOBAL_PROMPT_FILE}")
-        else:
-            messagebox.showerror("Erro", "Não foi possível salvar o arquivo de configuração.")
-
-    def _reset_prompt_prompt(self):
-        confirm = messagebox.askyesno(
-            "Restaurar Padrão",
-            "Deseja realmente restaurar o System Prompt para as diretrizes padrão de fábrica?",
-            icon="question"
-        )
-        if confirm:
-            default_content = prompt_manager.reset_to_default_prompt()
-            self.prompt_textbox.delete("1.0", "end")
-            self.prompt_textbox.insert("1.0", default_content)
-            messagebox.showinfo("Restaurado", "System Prompt restaurado para as configurações padrão com sucesso.")
-
     def _bind_shortcuts(self):
         self.bind("<Control-f>", lambda e: self.search_entry.focus_set())
         self.bind("<Control-F>", lambda e: self.search_entry.focus_set())
         self.bind("<Control-r>", lambda e: self.refresh_conversations_threaded())
         self.bind("<Control-R>", lambda e: self.refresh_conversations_threaded())
-        self.bind("<Control-s>", lambda e: self._on_save_shortcut())
-        self.bind("<Control-S>", lambda e: self._on_save_shortcut())
+        self.bind("<Control-s>", lambda e: self.export_to_file())
+        self.bind("<Control-S>", lambda e: self.export_to_file())
+        self.bind("<Control-p>", lambda e: self._on_toggle_pin_current())
+        self.bind("<Control-P>", lambda e: self._on_toggle_pin_current())
         self.bind("<Escape>", lambda e: self._on_escape())
         self.bind("<Delete>", lambda e: self.delete_current_conversation())
-
-    def _on_save_shortcut(self):
-        if self.active_tab == "system_prompt":
-            self._save_prompt_changes()
-        else:
-            self.export_to_file()
 
     def _on_escape(self):
         self.search_entry.delete(0, "end")
@@ -580,11 +461,17 @@ class BrainManApp(ctk.CTk):
         self.card_widgets.clear()
 
         for idx, conv in enumerate(conv_list):
-            card = ConversationCard(self.conv_list_frame, conv, self._select_conversation, self.delete_conversation_prompt)
+            card = ConversationCard(
+                self.conv_list_frame,
+                conv,
+                self._select_conversation,
+                self.delete_conversation_prompt,
+                self.toggle_pin_conversation
+            )
             card.grid(row=idx, column=0, pady=3, sticky="ew")
             self.card_widgets.append(card)
 
-        self.sidebar_footer.configure(text=f"{len(conv_list)} conversas (Mais recentes)")
+        self.sidebar_footer.configure(text=f"{len(conv_list)} conversas")
 
     def _on_search(self, event=None):
         query = self.search_entry.get().strip().lower()
@@ -607,13 +494,35 @@ class BrainManApp(ctk.CTk):
             self.selected_card = card_widget
             self.selected_card.set_selected(True)
 
-        self.current_title_label.configure(text=conv.title)
+        title_display = f"📌 {conv.title}" if conv.is_pinned else conv.title
+        self.current_title_label.configure(text=title_display)
         meta_str = f"📅 {conv.formatted_date}  •  👤 {conv.user_count} prompts  •  🤖 {conv.assistant_count} respostas  •  🆔 {conv.id[:8]}..."
         self.current_meta_label.configure(text=meta_str)
+
+        # Update Pin Action Button Text
+        if conv.is_pinned:
+            self.pin_action_btn.configure(text="📌 Fixado", text_color=COLORS["accent"])
+        else:
+            self.pin_action_btn.configure(text="📌 Fixar", text_color=COLORS["text_primary"])
 
         md_text = conv.to_markdown()
         self.viewer_textbox.delete("1.0", "end")
         self.viewer_textbox.insert("1.0", md_text)
+
+    def toggle_pin_conversation(self, conv: Conversation):
+        self.data_manager.toggle_pin(conv)
+        self._on_search()
+        if self.current_conv and self.current_conv.id == conv.id:
+            if conv.is_pinned:
+                self.pin_action_btn.configure(text="📌 Fixado", text_color=COLORS["accent"])
+                self.current_title_label.configure(text=f"📌 {conv.title}")
+            else:
+                self.pin_action_btn.configure(text="📌 Fixar", text_color=COLORS["text_primary"])
+                self.current_title_label.configure(text=conv.title)
+
+    def _on_toggle_pin_current(self):
+        if self.current_conv:
+            self.toggle_pin_conversation(self.current_conv)
 
     def copy_to_clipboard(self):
         if not self.current_conv:

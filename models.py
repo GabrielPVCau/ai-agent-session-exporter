@@ -21,6 +21,7 @@ class Conversation:
     assistant_count: int = 0
     raw_preview: str = ""
     is_loaded: bool = False
+    is_pinned: bool = False
 
     @property
     def formatted_date(self) -> str:

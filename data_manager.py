@@ -29,7 +29,6 @@ class DataManager:
         return text.strip()
 
     def generate_smart_title(self, first_user_msg: str, first_bot_msg: str, conv_id: str) -> str:
-        # 1. Check if first lines of bot response have an explicit title
         if first_bot_msg:
             lines = [l.strip() for l in first_bot_msg.splitlines() if l.strip()]
             for l in lines[:4]:
@@ -39,21 +38,18 @@ class DataManager:
                         return clean_l[:52] + "..."
                     return clean_l
 
-        # 2. Check if first user prompt has a specific file or book mentioned
         m_file = re.search(r'Contexto ia\s*[-—:]\s*([^.\\`\r\n\]]+)', first_user_msg, re.IGNORECASE)
         if m_file:
             clean_name = m_file.group(1).strip()
             if clean_name and not clean_name.startswith('['):
                 return f"Estudo: {clean_name}"
 
-        # 3. Clean user message
         clean_user = self.clean_user_content(first_user_msg)
         clean_user_no_md = re.sub(r'[*#_`]', '', clean_user).strip()
         lines = [line.strip() for line in clean_user_no_md.splitlines() if line.strip()]
 
         for line in lines:
             if line.lower().startswith(('objetivo:', 'você é', 'você atuará', 'atue como', 'perfil:')):
-                # Look for specific role or protocol
                 m_sub = re.search(r'(?:como o?|como a?)\s+([^.\n]+)', line, re.IGNORECASE)
                 if m_sub:
                     role = m_sub.group(1).strip()
@@ -75,16 +71,15 @@ class DataManager:
     def scan_conversations(self) -> List[Conversation]:
         convs = []
         target_root = self.brain_dir
+        pinned_ids = config_manager.get_pinned_chat_ids()
 
         if not target_root.exists():
             self.conversations = []
             return []
 
-        # If user selected a directory that contains a 'brain' subfolder, use it
         if (target_root / "brain").exists() and (target_root / "brain").is_dir():
             target_root = target_root / "brain"
 
-        # Check candidate folders
         candidate_folders = []
         for folder in target_root.iterdir():
             if folder.is_dir():
@@ -136,14 +131,21 @@ class DataManager:
                 title=title,
                 updated_at=updated_at,
                 file_size_kb=size_kb,
-                raw_preview=self.clean_user_content(first_user_msg)[:100] if first_user_msg else ""
+                raw_preview=self.clean_user_content(first_user_msg)[:100] if first_user_msg else "",
+                is_pinned=(folder.name in pinned_ids)
             )
             convs.append(conv)
 
-        # STRICT SORT: Most recently modified first (updated_at descending)
-        convs.sort(key=lambda c: c.updated_at, reverse=True)
+        # STRICT SORT: Pinned first (True before False), then most recently modified
+        convs.sort(key=lambda c: (not c.is_pinned, -c.updated_at.timestamp()))
         self.conversations = convs
         return convs
+
+    def toggle_pin(self, conv: Conversation) -> bool:
+        new_state = config_manager.toggle_pin_chat(conv.id)
+        conv.is_pinned = new_state
+        self.conversations.sort(key=lambda c: (not c.is_pinned, -c.updated_at.timestamp()))
+        return new_state
 
     def load_full_conversation(self, conv: Conversation) -> Conversation:
         if conv.is_loaded:
