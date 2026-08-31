@@ -4,16 +4,13 @@ from pathlib import Path
 GLOBAL_CONFIG_DIR = Path(os.path.expanduser("~\\.gemini\\config"))
 GLOBAL_PROMPT_FILE = GLOBAL_CONFIG_DIR / "GEMINI.md"
 
-DEFAULT_SYSTEM_PROMPT = """# Diretrizes e Instruções Globais (Antigravity IDE)
+DEFAULT_SYSTEM_PROMPT = """# Diretrizes Globais do Antigravity (GEMINI.md)
 
-## 🎯 Perfil e Tom de Resposta
-- Responda em Português Brasileiro de forma clara, técnica e objetiva.
-- Seja cirúrgico nas explicações, priorizando precisão conceitual e clareza.
-- Preserve sempre a integridade do código e documentações existentes.
+Defina aqui as instruções, estilo de resposta e regras que a IA deve seguir em todos os projetos e conversas.
 
-## 🧠 Metodologia de Aprendizagem e Raciocínio
-- Adote princípios de aprendizagem ativa e retenção cognitiva (ex: Make It Stick).
-- Ao criar ou revisar conceitos, estruture o raciocínio de forma atômica e causal.
+## Preferências Gerais
+- Responda sempre em Português Brasileiro de forma clara, técnica e objetiva.
+- Preserve a integridade do código e das documentações existentes.
 """
 
 def load_system_prompt() -> str:
