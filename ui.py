@@ -10,6 +10,7 @@ from typing import Optional, List
 from data_manager import DataManager
 from models import Conversation
 import config_manager
+import prompt_manager
 from theme import COLORS, FONT_DISPLAY, FONT_TITLE, FONT_BODY, FONT_BODY_BOLD, FONT_SMALL, FONT_MONO, RADIUS, apply_theme
 
 class ConversationCard(ctk.CTkFrame):
@@ -139,6 +140,7 @@ class BrainManApp(ctk.CTk):
         self.current_conv: Optional[Conversation] = None
         self.card_widgets: List[ConversationCard] = []
         self.selected_card: Optional[ConversationCard] = None
+        self.active_tab = "chats"  # 'chats' | 'system_prompt'
 
         self._build_layout()
         self._bind_shortcuts()
@@ -185,6 +187,36 @@ class BrainManApp(ctk.CTk):
             command=self.refresh_conversations_threaded
         )
         reload_btn.pack(side="right")
+
+        # Tab Navigation Switcher (Conversas vs System Prompt)
+        tab_nav_frame = ctk.CTkFrame(self.sidebar_frame, fg_color=COLORS["surface_raised"], corner_radius=RADIUS["md"])
+        tab_nav_frame.pack(fill="x", padx=16, pady=(0, 10))
+
+        self.tab_chats_btn = ctk.CTkButton(
+            tab_nav_frame,
+            text="💬 Conversas",
+            font=ctk.CTkFont(family=FONT_BODY_BOLD[0], size=11, weight="bold"),
+            fg_color=COLORS["surface_selected"],
+            hover_color=COLORS["surface_hover"],
+            text_color=COLORS["text_primary"],
+            height=30,
+            corner_radius=RADIUS["sm"],
+            command=lambda: self._switch_tab("chats")
+        )
+        self.tab_chats_btn.pack(side="left", fill="x", expand=True, padx=2, pady=2)
+
+        self.tab_prompt_btn = ctk.CTkButton(
+            tab_nav_frame,
+            text="⚙️ System Prompt",
+            font=ctk.CTkFont(family=FONT_BODY[0], size=11),
+            fg_color="transparent",
+            hover_color=COLORS["surface_hover"],
+            text_color=COLORS["text_secondary"],
+            height=30,
+            corner_radius=RADIUS["sm"],
+            command=lambda: self._switch_tab("system_prompt")
+        )
+        self.tab_prompt_btn.pack(side="left", fill="x", expand=True, padx=2, pady=2)
 
         # Profile / Workspace Selector Dropdown
         profile_frame = ctk.CTkFrame(self.sidebar_frame, fg_color="transparent")
@@ -265,15 +297,18 @@ class BrainManApp(ctk.CTk):
         ctk.CTkFrame(container, width=1, fg_color=COLORS["divider"], corner_radius=0).pack(side="left", fill="y")
 
         # ----------------- MAIN VIEW (RIGHT) -----------------
-        self.main_frame = ctk.CTkFrame(container, fg_color=COLORS["canvas"], corner_radius=0)
-        self.main_frame.pack(side="left", fill="both", expand=True)
+        self.main_container = ctk.CTkFrame(container, fg_color=COLORS["canvas"], corner_radius=0)
+        self.main_container.pack(side="left", fill="both", expand=True)
 
-        # Top Action Bar
-        self.action_bar = ctk.CTkFrame(self.main_frame, fg_color=COLORS["surface"], height=62, corner_radius=0)
+        # 1. CHATS VIEW PANEL
+        self.chats_view = ctk.CTkFrame(self.main_container, fg_color="transparent", corner_radius=0)
+        self.chats_view.pack(fill="both", expand=True)
+
+        # Top Action Bar (Chats)
+        self.action_bar = ctk.CTkFrame(self.chats_view, fg_color=COLORS["surface"], height=62, corner_radius=0)
         self.action_bar.pack(fill="x", side="top")
         self.action_bar.pack_propagate(False)
 
-        # Title & Meta Info in Action Bar
         self.title_info_frame = ctk.CTkFrame(self.action_bar, fg_color="transparent")
         self.title_info_frame.pack(side="left", fill="both", expand=True, padx=18, pady=8)
 
@@ -295,7 +330,6 @@ class BrainManApp(ctk.CTk):
         )
         self.current_meta_label.pack(anchor="w")
 
-        # Action Buttons on Top Right
         self.btn_frame = ctk.CTkFrame(self.action_bar, fg_color="transparent")
         self.btn_frame.pack(side="right", padx=16, pady=10)
 
@@ -345,12 +379,10 @@ class BrainManApp(ctk.CTk):
         )
         self.delete_btn.pack(side="left")
 
-        # Divider between Action bar and Text View
-        ctk.CTkFrame(self.main_frame, height=1, fg_color=COLORS["divider"], corner_radius=0).pack(fill="x")
+        ctk.CTkFrame(self.chats_view, height=1, fg_color=COLORS["divider"], corner_radius=0).pack(fill="x")
 
-        # Markdown Text Box View
         self.viewer_textbox = ctk.CTkTextbox(
-            self.main_frame,
+            self.chats_view,
             font=ctk.CTkFont(family=FONT_MONO[0], size=12),
             fg_color=COLORS["canvas"],
             text_color=COLORS["text_primary"],
@@ -359,15 +391,140 @@ class BrainManApp(ctk.CTk):
         )
         self.viewer_textbox.pack(fill="both", expand=True, padx=16, pady=12)
 
+        # 2. SYSTEM PROMPT VIEW PANEL
+        self.prompt_view = ctk.CTkFrame(self.main_container, fg_color="transparent", corner_radius=0)
+
+        # Top Action Bar (System Prompt)
+        self.prompt_action_bar = ctk.CTkFrame(self.prompt_view, fg_color=COLORS["surface"], height=62, corner_radius=0)
+        self.prompt_action_bar.pack(fill="x", side="top")
+        self.prompt_action_bar.pack_propagate(False)
+
+        prompt_info_frame = ctk.CTkFrame(self.prompt_action_bar, fg_color="transparent")
+        prompt_info_frame.pack(side="left", fill="both", expand=True, padx=18, pady=8)
+
+        prompt_title = ctk.CTkLabel(
+            prompt_info_frame,
+            text="⚙️ System Prompt Global (GEMINI.md)",
+            font=ctk.CTkFont(family=FONT_TITLE[0], size=15, weight="bold"),
+            text_color=COLORS["text_primary"],
+            anchor="w"
+        )
+        prompt_title.pack(anchor="w")
+
+        prompt_meta = ctk.CTkLabel(
+            prompt_info_frame,
+            text=f"Arquivo: {prompt_manager.GLOBAL_PROMPT_FILE}",
+            font=ctk.CTkFont(family=FONT_SMALL[0], size=10),
+            text_color=COLORS["text_muted"],
+            anchor="w"
+        )
+        prompt_meta.pack(anchor="w")
+
+        prompt_btn_frame = ctk.CTkFrame(self.prompt_action_bar, fg_color="transparent")
+        prompt_btn_frame.pack(side="right", padx=16, pady=10)
+
+        self.save_prompt_btn = ctk.CTkButton(
+            prompt_btn_frame,
+            text="💾 Salvar System Prompt",
+            font=ctk.CTkFont(family=FONT_BODY_BOLD[0], size=12, weight="bold"),
+            fg_color=COLORS["surface_raised"],
+            hover_color=COLORS["surface_hover"],
+            text_color=COLORS["text_primary"],
+            border_color=COLORS["border"],
+            border_width=1,
+            height=34,
+            corner_radius=RADIUS["sm"],
+            command=self._save_prompt_changes
+        )
+        self.save_prompt_btn.pack(side="left", padx=(0, 8))
+
+        self.reset_prompt_btn = ctk.CTkButton(
+            prompt_btn_frame,
+            text="↩️ Restaurar Padrão",
+            font=ctk.CTkFont(family=FONT_BODY[0], size=12),
+            fg_color="transparent",
+            hover_color=COLORS["surface_hover"],
+            text_color=COLORS["accent"],
+            border_color=COLORS["border"],
+            border_width=1,
+            height=34,
+            corner_radius=RADIUS["sm"],
+            command=self._reset_prompt_prompt
+        )
+        self.reset_prompt_btn.pack(side="left")
+
+        ctk.CTkFrame(self.prompt_view, height=1, fg_color=COLORS["divider"], corner_radius=0).pack(fill="x")
+
+        # Editable Textbox for System Prompt
+        self.prompt_textbox = ctk.CTkTextbox(
+            self.prompt_view,
+            font=ctk.CTkFont(family=FONT_MONO[0], size=12),
+            fg_color=COLORS["canvas"],
+            text_color=COLORS["text_primary"],
+            wrap="word",
+            corner_radius=0,
+            undo=True
+        )
+        self.prompt_textbox.pack(fill="both", expand=True, padx=16, pady=12)
+
+    def _switch_tab(self, tab_name: str):
+        self.active_tab = tab_name
+        if tab_name == "chats":
+            self.tab_chats_btn.configure(fg_color=COLORS["surface_selected"], text_color=COLORS["text_primary"], font=ctk.CTkFont(family=FONT_BODY_BOLD[0], size=11, weight="bold"))
+            self.tab_prompt_btn.configure(fg_color="transparent", text_color=COLORS["text_secondary"], font=ctk.CTkFont(family=FONT_BODY[0], size=11))
+            self.prompt_view.pack_forget()
+            self.chats_view.pack(fill="both", expand=True)
+        else:
+            self.tab_prompt_btn.configure(fg_color=COLORS["surface_selected"], text_color=COLORS["text_primary"], font=ctk.CTkFont(family=FONT_BODY_BOLD[0], size=11, weight="bold"))
+            self.tab_chats_btn.configure(fg_color="transparent", text_color=COLORS["text_secondary"], font=ctk.CTkFont(family=FONT_BODY[0], size=11))
+            self.chats_view.pack_forget()
+            self.prompt_view.pack(fill="both", expand=True)
+            self._load_system_prompt_into_editor()
+
+    def _load_system_prompt_into_editor(self):
+        content = prompt_manager.load_system_prompt()
+        self.prompt_textbox.delete("1.0", "end")
+        self.prompt_textbox.insert("1.0", content)
+
+    def _save_prompt_changes(self):
+        new_content = self.prompt_textbox.get("1.0", "end-1c")
+        success = prompt_manager.save_system_prompt(new_content)
+        if success:
+            orig_text = self.save_prompt_btn.cget("text")
+            orig_fg = self.save_prompt_btn.cget("fg_color")
+            self.save_prompt_btn.configure(text="✅ Salvo no GEMINI.md!", fg_color=COLORS["success"])
+            self.after(1800, lambda: self.save_prompt_btn.configure(text=orig_text, fg_color=orig_fg))
+            messagebox.showinfo("Sucesso", f"System Prompt Global atualizado em:\n{prompt_manager.GLOBAL_PROMPT_FILE}")
+        else:
+            messagebox.showerror("Erro", "Não foi possível salvar o arquivo de configuração.")
+
+    def _reset_prompt_prompt(self):
+        confirm = messagebox.askyesno(
+            "Restaurar Padrão",
+            "Deseja realmente restaurar o System Prompt para as diretrizes padrão de fábrica?",
+            icon="question"
+        )
+        if confirm:
+            default_content = prompt_manager.reset_to_default_prompt()
+            self.prompt_textbox.delete("1.0", "end")
+            self.prompt_textbox.insert("1.0", default_content)
+            messagebox.showinfo("Restaurado", "System Prompt restaurado para as configurações padrão com sucesso.")
+
     def _bind_shortcuts(self):
         self.bind("<Control-f>", lambda e: self.search_entry.focus_set())
         self.bind("<Control-F>", lambda e: self.search_entry.focus_set())
         self.bind("<Control-r>", lambda e: self.refresh_conversations_threaded())
         self.bind("<Control-R>", lambda e: self.refresh_conversations_threaded())
-        self.bind("<Control-s>", lambda e: self.export_to_file())
-        self.bind("<Control-S>", lambda e: self.export_to_file())
+        self.bind("<Control-s>", lambda e: self._on_save_shortcut())
+        self.bind("<Control-S>", lambda e: self._on_save_shortcut())
         self.bind("<Escape>", lambda e: self._on_escape())
         self.bind("<Delete>", lambda e: self.delete_current_conversation())
+
+    def _on_save_shortcut(self):
+        if self.active_tab == "system_prompt":
+            self._save_prompt_changes()
+        else:
+            self.export_to_file()
 
     def _on_escape(self):
         self.search_entry.delete(0, "end")
@@ -385,7 +542,6 @@ class BrainManApp(ctk.CTk):
                 self.data_manager.set_brain_dir(Path(chosen))
                 self.refresh_conversations_threaded()
             else:
-                # Reset menu text to active profile
                 self.profile_menu.set(self.config_data.get("active_profile", ""))
             return
 
