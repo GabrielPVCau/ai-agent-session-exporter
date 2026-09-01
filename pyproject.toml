@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "brainman"
-version = "1.0.0"
+version = "2.0.0"
 description = "Visualizador e Exportador de Conversas do Antigravity IDE em Markdown"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,11 +13,16 @@ dependencies = [
     "pyperclip>=1.8.2",
 ]
 
-[tool.setuptools]
-py-modules = [
-    "models",
-    "theme",
-    "data_manager",
-    "ui",
-    "main",
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
 ]
+
+[tool.setuptools]
+py-modules = ["main"]
+
+[tool.setuptools.packages.find]
+include = ["brainman*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
