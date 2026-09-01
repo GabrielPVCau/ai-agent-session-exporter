@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Tuple, Union
+import customtkinter as ctk
 
 # ---------------------------------------------------------------------------
 # Color Tokens — Surface Elevation
 # canvas → surface → raised → hover → selected
 # ---------------------------------------------------------------------------
-COLORS: Dict[str, str] = {
+COLORS: dict[str, str] = {
     "canvas": "#0B0C0E",
     "surface": "#121417",
     "surface_raised": "#181B20",
@@ -31,7 +31,7 @@ COLORS: Dict[str, str] = {
 # ---------------------------------------------------------------------------
 # Typography — Tuplas (family, size[, weight])
 # ---------------------------------------------------------------------------
-FontSpec = Union[Tuple[str, int], Tuple[str, int, str]]
+FontSpec = tuple[str, int] | tuple[str, int, str]
 
 FONT_DISPLAY: FontSpec = ("Segoe UI Variable Display", 18, "bold")
 FONT_TITLE: FontSpec = ("Segoe UI Variable Display", 15, "bold")
@@ -43,14 +43,13 @@ FONT_MONO: FontSpec = ("Cascadia Mono", 12)
 # ---------------------------------------------------------------------------
 # Spacing & Radius (grid de 4px)
 # ---------------------------------------------------------------------------
-SPACING: Dict[str, int] = {"xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "2xl": 32}
-RADIUS: Dict[str, int] = {"sm": 4, "md": 6, "lg": 8}
+SPACING: dict[str, int] = {"xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "2xl": 32}
+RADIUS: dict[str, int] = {"sm": 4, "md": 6, "lg": 8}
 SIDEBAR_WIDTH: int = 350
 
 
-def apply_theme(root: Any) -> None:
+def apply_theme(root: ctk.CTk) -> None:
     """Aplica o modo escuro e a superfície base ao root Tk."""
-    import customtkinter as ctk
-
     ctk.set_appearance_mode("dark")
     root.configure(fg_color=COLORS["canvas"])
+

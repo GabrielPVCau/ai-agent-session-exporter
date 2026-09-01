@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, Dict, List, Optional
+from collections.abc import Callable
 
 import customtkinter as ctk
 
@@ -49,7 +49,8 @@ class Sidebar(ctk.CTkFrame):
         self._on_pin = on_pin
         self._on_search_cb = on_search
 
-        self.card_widgets: List[ConversationCard] = []
+        self.card_widgets: list[ConversationCard] = []
+        self._search_debounce_id: str | None = None
 
         # ---- Header ----
         header_frame = ctk.CTkFrame(self, fg_color="transparent")
@@ -153,7 +154,7 @@ class Sidebar(ctk.CTkFrame):
     # API pública
     # ------------------------------------------------------------------
 
-    def render_conversation_list(self, conv_list: List[Conversation]) -> None:
+    def render_conversation_list(self, conv_list: list[Conversation]) -> None:
         """Renderiza a lista de cards de conversa."""
         for widget in self.conv_list_frame.winfo_children():
             widget.destroy()
@@ -172,7 +173,7 @@ class Sidebar(ctk.CTkFrame):
 
         self.footer_label.configure(text=f"{len(conv_list)} conversas")
 
-    def update_profile_menu(self, options: List[str], active: str) -> None:
+    def update_profile_menu(self, options: list[str], active: str) -> None:
         """Atualiza as opções do menu de perfil."""
         self.profile_menu.configure(values=options)
         self.profile_menu.set(active)
@@ -198,4 +199,8 @@ class Sidebar(ctk.CTkFrame):
     # ------------------------------------------------------------------
 
     def _on_search_key(self, event: object = None) -> None:
-        self._on_search_cb(self.get_search_query())
+        if self._search_debounce_id is not None:
+            self.after_cancel(self._search_debounce_id)
+        self._search_debounce_id = self.after(
+            200, lambda: self._on_search_cb(self.get_search_query())
+        )

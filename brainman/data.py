@@ -6,27 +6,68 @@ import json
 import logging
 import re
 import shutil
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
 
 from brainman import config
 from brainman.models import Conversation, Message, MessageRole
 
 log = logging.getLogger(__name__)
 
+# ---------------------------------------------------------------------------
+# Regex pré-compiladas (evita recompilação a cada chamada)
+# ---------------------------------------------------------------------------
+_RE_USER_REQUEST = re.compile(
+    r"<USER_REQUEST>(.*?)</USER_REQUEST>", re.DOTALL
+)
+_RE_SYSTEM_TAGS = re.compile(
+    r"<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|SYSTEM_MESSAGE|identity|"
+    r"user_information|conversation_summaries|conversation_transcript|"
+    r"customizations|skills|messaging|knowledge_items|artifacts|"
+    r"slash_commands|planning_mode|planning_mode_artifacts|guidelines|"
+    r"communication_style|web_application_development)>"
+    r".*?"
+    r"</(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|SYSTEM_MESSAGE|identity|"
+    r"user_information|conversation_summaries|conversation_transcript|"
+    r"customizations|skills|messaging|knowledge_items|artifacts|"
+    r"slash_commands|planning_mode|planning_mode_artifacts|guidelines|"
+    r"communication_style|web_application_development)>",
+    re.DOTALL,
+)
+_RE_MD_MARKERS = re.compile(r"[*#_`]")
+_RE_CONTEXTO_IA = re.compile(
+    r"Contexto ia\s*[-—:]\s*([^.\\\"`\r\n\]]+)", re.IGNORECASE
+)
+_RE_ROLE_SUB = re.compile(
+    r"como\s+(?:(?:o|a|um|uma)\s+)?([^.\n]+)", re.IGNORECASE
+)
+_RE_FILENAME_SANITIZE = re.compile(r"[^\w\s-]")
+
 
 class DataManager:
     """Escaneia, carrega e gerencia conversas do Antigravity IDE."""
 
-    def __init__(self, brain_dir: Optional[Path] = None) -> None:
+    def __init__(self, brain_dir: Path | None = None) -> None:
         self.brain_dir: Path = brain_dir or config.get_active_profile_path()
-        self.conversations: List[Conversation] = []
+        self.conversations: list[Conversation] = []
 
     def set_brain_dir(self, new_dir: Path) -> None:
         """Troca o diretório raiz e limpa o cache de conversas."""
         self.brain_dir = new_dir
         self.conversations = []
+
+    # ------------------------------------------------------------------
+    # Resolução de diretório raiz
+    # ------------------------------------------------------------------
+
+    def _resolve_brain_root(self) -> Path | None:
+        """Resolve o diretório raiz real do brain, tratando subpasta brain/."""
+        root = self.brain_dir
+        if not root.exists():
+            return None
+        if (root / "brain").is_dir():
+            return root / "brain"
+        return root
 
     # ------------------------------------------------------------------
     # Limpeza de conteúdo
@@ -35,32 +76,25 @@ class DataManager:
     @staticmethod
     def clean_user_content(text: str) -> str:
         """Remove metadados e tags técnicas do conteúdo do usuário."""
-        match = re.search(r"<USER_REQUEST>(.*?)</USER_REQUEST>", text, re.DOTALL)
+        match = _RE_USER_REQUEST.search(text)
         if match:
             text = match.group(1)
-        tag_patterns = [
-            r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>",
-            r"<USER_SETTINGS_CHANGE>.*?</USER_SETTINGS_CHANGE>",
-            r"<SYSTEM_MESSAGE>.*?</SYSTEM_MESSAGE>",
-            r"<identity>.*?</identity>",
-            r"<user_information>.*?</user_information>",
-        ]
-        for pattern in tag_patterns:
-            text = re.sub(pattern, "", text, flags=re.DOTALL)
+        text = _RE_SYSTEM_TAGS.sub("", text)
         return text.strip()
 
     # ------------------------------------------------------------------
     # Geração de título
     # ------------------------------------------------------------------
 
+    @staticmethod
     def generate_smart_title(
-        self, first_user_msg: str, first_bot_msg: str, conv_id: str
+        first_user_msg: str, first_bot_msg: str, conv_id: str
     ) -> str:
         """Gera um título legível a partir do conteúdo da conversa."""
         if first_bot_msg:
             lines = [ln.strip() for ln in first_bot_msg.splitlines() if ln.strip()]
             for ln in lines[:4]:
-                clean_ln = re.sub(r"[*#_`]", "", ln).strip()
+                clean_ln = _RE_MD_MARKERS.sub("", ln).strip()
                 keywords = (
                     "oficina de",
                     "kit de estudos",
@@ -71,18 +105,14 @@ class DataManager:
                 if any(k in clean_ln.lower() for k in keywords):
                     return clean_ln[:52] + "..." if len(clean_ln) > 55 else clean_ln
 
-        m_file = re.search(
-            r"Contexto ia\s*[-—:]\s*([^.\\\"`\r\n\]]+)",
-            first_user_msg,
-            re.IGNORECASE,
-        )
+        m_file = _RE_CONTEXTO_IA.search(first_user_msg)
         if m_file:
             clean_name = m_file.group(1).strip()
             if clean_name and not clean_name.startswith("["):
                 return f"Estudo: {clean_name}"
 
-        clean_user = self.clean_user_content(first_user_msg)
-        clean_user_no_md = re.sub(r"[*#_`]", "", clean_user).strip()
+        clean_user = DataManager.clean_user_content(first_user_msg)
+        clean_user_no_md = _RE_MD_MARKERS.sub("", clean_user).strip()
         lines = [line.strip() for line in clean_user_no_md.splitlines() if line.strip()]
 
         role_prefixes = (
@@ -94,9 +124,7 @@ class DataManager:
         )
         for line in lines:
             if line.lower().startswith(role_prefixes):
-                m_sub = re.search(
-                    r"(?:como o?|como a?)\s+([^.\n]+)", line, re.IGNORECASE
-                )
+                m_sub = _RE_ROLE_SUB.search(line)
                 if m_sub:
                     role = m_sub.group(1).strip()
                     if any(
@@ -119,18 +147,15 @@ class DataManager:
     # Varredura
     # ------------------------------------------------------------------
 
-    def scan_conversations(self) -> List[Conversation]:
+    def scan_conversations(self) -> list[Conversation]:
         """Escaneia o diretório brain e retorna lista de conversas."""
-        convs: List[Conversation] = []
-        target_root = self.brain_dir
-        pinned_ids = config.get_pinned_chat_ids()
-
-        if not target_root.exists():
+        convs: list[Conversation] = []
+        target_root = self._resolve_brain_root()
+        if target_root is None:
             self.conversations = []
             return []
 
-        if (target_root / "brain").is_dir():
-            target_root = target_root / "brain"
+        pinned_ids = config.get_pinned_chat_ids()
 
         for folder in target_root.iterdir():
             if not folder.is_dir():
@@ -150,11 +175,11 @@ class DataManager:
 
             try:
                 stat = target_log.stat()
-                updated_at = datetime.fromtimestamp(stat.st_mtime)
+                updated_at = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
                 size_kb = stat.st_size / 1024.0
             except OSError as exc:
                 log.debug("Stat falhou para %s: %s", target_log, exc)
-                updated_at = datetime.now()
+                updated_at = datetime.now(tz=timezone.utc)
                 size_kb = 0.0
 
             first_user_msg = ""
@@ -230,7 +255,7 @@ class DataManager:
         if not target_log.exists():
             return conv
 
-        messages: List[Message] = []
+        messages: list[Message] = []
         user_count = 0
         assistant_count = 0
 
@@ -299,14 +324,11 @@ class DataManager:
 
     def delete_all_conversations(self) -> int:
         """Remove todas as conversas do perfil ativo. Retorna quantidade deletada."""
-        count = 0
-        target_root = self.brain_dir
-        if (target_root / "brain").is_dir():
-            target_root = target_root / "brain"
-
-        if not target_root.exists():
+        target_root = self._resolve_brain_root()
+        if target_root is None:
             return 0
 
+        count = 0
         for folder in list(target_root.iterdir()):
             if folder.is_dir():
                 try:

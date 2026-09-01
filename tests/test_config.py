@@ -116,3 +116,20 @@ class TestAddCustomProfile:
         cfg = config.load_config()
         assert cfg["active_profile"] == "Custom"
         assert cfg["profiles"]["Custom"] == "/custom/path"
+
+
+class TestGetActiveProfilePath:
+    def test_returns_default_profile_path(self, tmp_config_dir: Path) -> None:
+        path = config.get_active_profile_path()
+        assert isinstance(path, Path)
+        assert "brain" in str(path)
+
+    def test_returns_custom_active_profile_path(self, tmp_config_dir: Path) -> None:
+        config.save_config({
+            "active_profile": "MeuPerfil",
+            "profiles": {"MeuPerfil": "C:/custom/brain/path"},
+            "pinned_chats": [],
+        })
+        path = config.get_active_profile_path()
+        assert str(path) == str(Path("C:/custom/brain/path"))
+

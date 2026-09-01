@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tkinter import filedialog, messagebox
-from typing import List, Optional
 
 import customtkinter as ctk
 import pyperclip
@@ -21,6 +21,9 @@ from brainman.widgets.sidebar import Sidebar
 from brainman.widgets.viewer import Viewer
 
 
+log = logging.getLogger(__name__)
+
+
 class BrainManApp(ctk.CTk):
     """Janela principal do BrainMan."""
 
@@ -33,15 +36,26 @@ class BrainManApp(ctk.CTk):
         apply_theme(self)
 
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="brainman")
+        self._scan_pending = False
         self.config_data = config.load_config()
         self.data_manager = DataManager(Path(config.get_active_profile_path()))
 
-        self.current_conv: Optional[Conversation] = None
-        self.selected_card: Optional[ConversationCard] = None
+        self.current_conv: Conversation | None = None
+        self.selected_card: ConversationCard | None = None
 
         self._build_layout()
         self._bind_shortcuts()
+        self.protocol("WM_DELETE_WINDOW", self._on_closing)
         self.refresh_conversations_threaded()
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
+
+    def _on_closing(self) -> None:
+        """Cleanup de recursos antes de fechar a janela."""
+        self._executor.shutdown(wait=False, cancel_futures=True)
+        self.destroy()
 
     # ------------------------------------------------------------------
     # Layout
@@ -161,6 +175,9 @@ class BrainManApp(ctk.CTk):
 
     def refresh_conversations_threaded(self) -> None:
         """Inicia varredura assíncrona de conversas."""
+        if self._scan_pending:
+            return
+        self._scan_pending = True
         self.sidebar.set_footer_text("Escaneando...")
         self._executor.submit(self._scan_task)
 
@@ -169,6 +186,7 @@ class BrainManApp(ctk.CTk):
         self.after(0, self._on_scan_complete)
 
     def _on_scan_complete(self) -> None:
+        self._scan_pending = False
         convs = self.data_manager.conversations
         self.sidebar.render_conversation_list(convs)
         if convs:
@@ -188,7 +206,7 @@ class BrainManApp(ctk.CTk):
     def _select_conversation(
         self,
         conv: Conversation,
-        card_widget: Optional[ConversationCard] = None,
+        card_widget: ConversationCard | None = None,
     ) -> None:
         if self.selected_card:
             self.selected_card.set_selected(False)
@@ -243,7 +261,8 @@ class BrainManApp(ctk.CTk):
         md_text = self.current_conv.to_markdown()
         try:
             pyperclip.copy(md_text)
-        except Exception:
+        except pyperclip.PyperclipException:
+            log.warning("pyperclip indisponível, usando clipboard Tk.")
             self.clipboard_clear()
             self.clipboard_append(md_text)
         self.action_bar.show_copy_feedback(self)
@@ -269,12 +288,18 @@ class BrainManApp(ctk.CTk):
             title="Salvar Conversa em Markdown",
         )
         if file_path:
-            Path(file_path).write_text(
-                self.current_conv.to_markdown(), encoding="utf-8"
-            )
-            messagebox.showinfo(
-                "Sucesso", f"Conversa exportada para:\n{file_path}"
-            )
+            try:
+                Path(file_path).write_text(
+                    self.current_conv.to_markdown(), encoding="utf-8"
+                )
+                messagebox.showinfo(
+                    "Sucesso", f"Conversa exportada para:\n{file_path}"
+                )
+            except OSError as exc:
+                log.error("Falha ao exportar conversa: %s", exc)
+                messagebox.showerror(
+                    "Erro", f"Falha ao salvar arquivo:\n{exc}"
+                )
 
     def _delete_conversation_prompt(self, conv: Conversation) -> None:
         confirm = messagebox.askyesno(
