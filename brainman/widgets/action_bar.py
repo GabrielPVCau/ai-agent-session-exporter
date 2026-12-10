@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import customtkinter as ctk
 
@@ -20,7 +21,7 @@ class ActionBar(ctk.CTkFrame):
         on_copy: Callable[[], None],
         on_export: Callable[[], None],
         on_delete: Callable[[], None],
-        **kwargs: object,
+        **kwargs: Any,
     ) -> None:
         super().__init__(
             master,

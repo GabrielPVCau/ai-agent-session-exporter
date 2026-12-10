@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import customtkinter as ctk
 
@@ -15,12 +16,12 @@ class ConversationCard(ctk.CTkFrame):
 
     def __init__(
         self,
-        master: ctk.CTkBaseClass,
+        master: ctk.CTkBaseClass | ctk.CTkScrollableFrame,
         conv: Conversation,
         on_select_cb: Callable[[Conversation, "ConversationCard"], None],
         on_delete_cb: Callable[[Conversation], None],
         on_pin_cb: Callable[[Conversation], None],
-        **kwargs: object,
+        **kwargs: Any,
     ) -> None:
         border_col = COLORS["accent"] if conv.is_pinned else COLORS["border"]
         super().__init__(
@@ -67,7 +68,7 @@ class ConversationCard(ctk.CTkFrame):
         self.info_label.grid(row=1, column=0, padx=12, pady=(0, 4), sticky="w")
 
         # Preview
-        self.preview_label: Optional[ctk.CTkLabel] = None
+        self.preview_label: ctk.CTkLabel | None = None
         if conv.raw_preview:
             preview_clean = conv.raw_preview.replace("\n", " ")
             if len(preview_clean) > 42:
