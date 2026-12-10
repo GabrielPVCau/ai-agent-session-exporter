@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import customtkinter as ctk
 
 from brainman.theme import COLORS, FONT_MONO
@@ -10,7 +12,7 @@ from brainman.theme import COLORS, FONT_MONO
 class Viewer(ctk.CTkTextbox):
     """Caixa de texto somente-leitura para exibir conversas em Markdown."""
 
-    def __init__(self, master: ctk.CTkBaseClass, **kwargs: object) -> None:
+    def __init__(self, master: ctk.CTkBaseClass, **kwargs: Any) -> None:
         super().__init__(
             master,
             font=ctk.CTkFont(family=FONT_MONO[0], size=12),

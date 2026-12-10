@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import customtkinter as ctk
 
@@ -24,7 +25,7 @@ class Sidebar(ctk.CTkFrame):
     def __init__(
         self,
         master: ctk.CTkBaseClass,
-        profile_options: List[str],
+        profile_options: list[str],
         active_profile: str,
         on_profile_selected: Callable[[str], None],
         on_refresh: Callable[[], None],
@@ -33,7 +34,7 @@ class Sidebar(ctk.CTkFrame):
         on_pin: Callable[[Conversation], None],
         on_search: Callable[[str], None],
         on_clear_all: Callable[[], None],
-        **kwargs: object,
+        **kwargs: Any,
     ) -> None:
         super().__init__(
             master,
